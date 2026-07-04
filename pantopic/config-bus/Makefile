@@ -7,3 +7,8 @@ atomic:
 	@java -XX:+UseParallelGC -cp ../../tla2tools.jar pcal.trans atomic.tla
 	@../../bin/tlafmt --in-place atomic.tla
 	@java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config atomic.cfg -workers auto -cleanup atomic.tla
+
+simple:
+	@java -XX:+UseParallelGC -cp ../../tla2tools.jar pcal.trans simple.tla
+	@../../bin/tlafmt --in-place simple.tla
+	@java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config simple.cfg -workers auto -cleanup simple.tla
