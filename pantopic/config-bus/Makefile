@@ -12,3 +12,8 @@ simple:
 	@java -XX:+UseParallelGC -cp ../../tla2tools.jar pcal.trans simple.tla
 	@../../bin/tlafmt --in-place simple.tla
 	@java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config simple.cfg -workers auto -cleanup simple.tla
+
+simple-async:
+	@java -XX:+UseParallelGC -cp ../../tla2tools.jar pcal.trans async.tla
+	@../../bin/tlafmt --in-place async.tla
+	@java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config async.cfg -workers auto -cleanup async.tla

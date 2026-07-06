@@ -1,18 +1,10 @@
 -------------------------------- MODULE atomic ---------------------------------
 
 EXTENDS Integers, TLC, Sequences, FiniteSets
-CONSTANTS
-    Clients,
-    Keys,
-    Leases,
-    LimitAcquire,
-    LimitRefresh,
-    NULL,
-    TTL
+CONSTANTS Clients, Keys, Leases, LimitAcquire, LimitRefresh, NULL, TTL
 
-Symmetry == Permutations(Keys)
-\union Permutations(Leases)
-\union Permutations(Clients)
+Symmetry ==
+    Permutations(Keys) \union Permutations(Leases) \union Permutations(Clients)
 
 (*--algorithm atomic
 variables
@@ -34,7 +26,7 @@ define
     LeasesAcquirable  == {l \in Leases: lease[l].acquire < LimitAcquire}
     LeasesAvailable   == {l \in LeasesAcquirable: lease[l].exp = NULL}
     LeasesByClient(c) == {l \in Leases: lease[l].client = c}
-    LeasesExpired     == {l \in Leases: lease[l].exp = epoch}
+    LeasesExpired     == {l \in Leases: lease[l].exp # NULL /\ lease[l].exp <= epoch}
     LeasesRefreshable == {l \in Leases: lease[l].refresh < LimitRefresh}
 end define;
 
@@ -83,7 +75,7 @@ begin
                 end with;
             end if;
         end either;
-        if (wants # {} /\ LeasesAcquirable # {}) \/ LeasesByClient(self) \intersect LeasesRefreshable # {} then
+        if LeasesByClient(self) # {} \/ (wants # {} /\ LeasesAcquirable # {}) then
             goto Client;
         else
             running := running \ {self};
@@ -92,26 +84,33 @@ end process;
 
 fair process clock = "clock"
 variable
-    prev = NULL
+    prev = NULL,
+    tick = 0
 begin
-    Await:
-        await lease # prev \/ running = {};
     Tick:
         epoch := epoch + 1;
-        key := [k \in UNION {lease[l].keys: l \in LeasesExpired} |-> NULL] @@ key;
-        lease := [l \in LeasesExpired |-> [
-            client  |-> NULL,
-            exp     |-> NULL,
-            keys    |-> {}
-        ] @@ lease[l]] @@ lease;
-        prev := lease;
+        if LeasesExpired # {} then
+            key := [k \in UNION {lease[l].keys: l \in LeasesExpired} |-> NULL] @@ key;
+            lease := [l \in LeasesExpired |-> [
+                client  |-> NULL,
+                exp     |-> NULL,
+                keys    |-> {}
+            ] @@ lease[l]] @@ lease;
+        end if;
+        if prev # lease then
+            prev := lease;
+            tick := 0;
+        else
+            tick := tick +1;
+        end if;
+        await tick < TTL \/ lease # prev \/ running = {};
         if running # {} then
-            goto Await;
+            goto Tick;
         end if;
 end process;
 
 end algorithm;*)
-\* BEGIN TRANSLATION (chksum(pcal) = "1ff24a1c" /\ chksum(tla) = "e3db4d03")
+\* BEGIN TRANSLATION (chksum(pcal) = "8371fdad" /\ chksum(tla) = "b248db3d")
 VARIABLES epoch, key, lease, change, running, pc
 
 (* define statement *)
@@ -119,12 +118,12 @@ KeysAvailable == {k \in Keys: key[k] = NULL}
 LeasesAcquirable == {l \in Leases: lease[l].acquire < LimitAcquire}
 LeasesAvailable == {l \in LeasesAcquirable: lease[l].exp = NULL}
 LeasesByClient(c) == {l \in Leases: lease[l].client = c}
-LeasesExpired == {l \in Leases: lease[l].exp = epoch}
+LeasesExpired == {l \in Leases: lease[l].exp /= NULL /\ lease[l].exp <= epoch}
 LeasesRefreshable == {l \in Leases: lease[l].refresh < LimitRefresh}
 
-VARIABLES wants, prev
+VARIABLES wants, prev, tick
 
-vars == << epoch, key, lease, change, running, pc, wants, prev >>
+vars == << epoch, key, lease, change, running, pc, wants, prev, tick >>
 
 ProcSet == (Clients) \union {"clock"}
 
@@ -145,8 +144,9 @@ Init == (* Global variables *)
     /\ wants \in [Clients -> SUBSET Keys]
     (* Process clock *)
     /\ prev = NULL
+    /\ tick = 0
     /\ pc = [self \in ProcSet |-> CASE self \in Clients -> "Client"
-        [] self = "clock" -> "Await"]
+        [] self = "clock" -> "Tick"]
 
 Client(self) ==
     /\ pc[self] = "Client"
@@ -194,41 +194,47 @@ Client(self) ==
                         /\ TRUE
                         /\ UNCHANGED << key, lease >>
                 /\ wants' = wants
-    /\ IF (wants' [self] /= {} /\ LeasesAcquirable /= {}) \/ LeasesByClient(self) \intersect LeasesRefreshable /= {}
+    /\ IF LeasesByClient(self) /= {} \/ (wants' [self] /= {} /\ LeasesAcquirable /= {})
         THEN
             /\ pc' = [pc EXCEPT ![self] = "Client"]
             /\ UNCHANGED running
         ELSE
             /\ running' = running \ {self}
             /\ pc' = [pc EXCEPT ![self] = "Done"]
-    /\ UNCHANGED << epoch, change, prev >>
+    /\ UNCHANGED << epoch, change, prev, tick >>
 
 client(self) == Client(self)
-
-Await ==
-    /\ pc["clock"] = "Await"
-    /\ lease /= prev \/ running = {}
-    /\ pc' = [pc EXCEPT !["clock"] = "Tick"]
-    /\ UNCHANGED << epoch, key, lease, change, running, wants, prev >>
 
 Tick ==
     /\ pc["clock"] = "Tick"
     /\ epoch' = epoch + 1
-    /\ key' = [k \in UNION {lease[l].keys: l \in LeasesExpired} |-> NULL] @@ key
-    /\ lease' = [l \in LeasesExpired |-> [
-            client |-> NULL,
-            exp |-> NULL,
-            keys |-> {}
-        ] @@ lease[l]] @@ lease
-    /\ prev' = lease'
+    /\ IF LeasesExpired /= {}
+        THEN
+            /\ key' = [k \in UNION {lease[l].keys: l \in LeasesExpired} |-> NULL] @@ key
+            /\ lease' = [l \in LeasesExpired |-> [
+                    client |-> NULL,
+                    exp |-> NULL,
+                    keys |-> {}
+                ] @@ lease[l]] @@ lease
+        ELSE
+            /\ TRUE
+            /\ UNCHANGED << key, lease >>
+    /\ IF prev /= lease'
+        THEN
+            /\ prev' = lease'
+            /\ tick' = 0
+        ELSE
+            /\ tick' = tick + 1
+            /\ prev' = prev
+    /\ tick' < TTL \/ lease' /= prev' \/ running = {}
     /\ IF running /= {}
         THEN
-            /\ pc' = [pc EXCEPT !["clock"] = "Await"]
+            /\ pc' = [pc EXCEPT !["clock"] = "Tick"]
         ELSE
             /\ pc' = [pc EXCEPT !["clock"] = "Done"]
     /\ UNCHANGED << change, running, wants >>
 
-clock == Await \/ Tick
+clock == Tick
 
 (* Allow infinite stuttering to prevent deadlock on termination. *)
 Terminating ==
@@ -247,5 +253,7 @@ Spec ==
 Termination == <>(\A self \in ProcSet: pc[self] = "Done")
 
 \* END TRANSLATION
+LeasesAlwaysExpireEventually == []<>(\A l \in Leases: lease[l].exp = NULL)
+KeysAlwaysExpireEventually == []<>(\A k \in Keys: key[k] = NULL)
 
 ================================================================================
