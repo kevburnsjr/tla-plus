@@ -3,3 +3,5 @@ run:
 	@../../bin/tlafmt --in-place spec.tla
 	@java -XX:+UseParallelGC -cp ../../tla2tools.jar tlc2.TLC -config spec.cfg -workers auto -cleanup spec.tla
 
+iron:
+	@irontla -config spec.cfg spec.tla
