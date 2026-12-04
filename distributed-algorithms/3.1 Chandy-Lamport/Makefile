@@ -5,3 +5,6 @@ run:
 
 iron:
 	@irontla -config spec.cfg spec.tla
+
+warp:
+	@warpspec check spec.tla spec.cfg

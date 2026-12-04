@@ -3,18 +3,22 @@
 EXTENDS Integers, Sequences, FiniteSets, TLC
 CONSTANTS Accounts, Readers, Transfers, NULL
 
-Symmetry == Permutations(Readers)
-\union Permutations(Transfers)
+Symmetry == Permutations(Readers) \union Permutations(Transfers)
 
 (*--algorithm spec
 variables
     network   = [n \in Accounts |-> <<>>],
     in_peers  = [n \in Accounts |-> Accounts \ {n}], \* TODO - Define alternate peer topologies
     out_peers = [n \in Accounts |-> Accounts \ {n}], \* TODO - Define alternate peer topologies
-    snapshot  = [n \in Accounts |-> NULL];
+    snapshot  = [n \in Accounts |-> [
+            sent     |-> 0,
+            waiting  |-> {},
+            messages |-> <<>>,
+            total    |-> 0
+        ]];
 
 define
-    SnapshotFinished == \A s \in DOMAIN snapshot: snapshot[s] /= NULL /\ snapshot[s].waiting = {}
+    SnapshotFinished == \A s \in DOMAIN snapshot: snapshot[s].sent /= 0 /\ snapshot[s].waiting = {}
 end define;
 
 macro broadcast(dst, msg) begin
@@ -24,7 +28,7 @@ end macro;
 fair process account \in Accounts
 variables
     balance = 100,
-    msg = NULL;
+    msg = [type |-> "", amount |-> 0, src |-> self, dst |-> self];
 begin
     Wait:
         await network[self] /= <<>>;
@@ -37,19 +41,19 @@ begin
                     broadcast({msg.dst}, msg)
                 else
                     balance := balance + msg.amount;
-                    if snapshot[self] /= NULL /\ msg.src \in snapshot[self].waiting then
+                    if snapshot[self].sent /= 0 /\ msg.src \in snapshot[self].waiting then
                         snapshot[self].messages := Append(@, msg);
                     end if;
                 end if;
                 goto Wait;
         elsif msg.type = "Snapshot" then
             Snapshot:
-                if snapshot[self] = NULL then
+                if snapshot[self].sent = 0 then
                     snapshot[self] := [
-                        waiting  |-> in_peers[self] \ {msg.src},
-                        messages |-> <<>>,
-                        balance  |-> balance
-                    ];
+                        sent    |-> 1,
+                        waiting |-> in_peers[self] \ {msg.src},
+                        total   |-> balance
+                    ] @@ snapshot[self];
                     msg.src := self;
                     broadcast(out_peers[self], msg);
                 else
@@ -74,19 +78,19 @@ fair process reader \in SUBSET Readers
 begin
     StartSnapshot:
         with n \in Accounts do
-            network[n] := Append(@, [type |-> "Snapshot", src  |-> NULL]);
+            network[n] := Append(@, [type |-> "Snapshot", amount |-> 0, src |-> NULL, dst |-> NULL]);
         end with;
 end process;
 end algorithm;*)
-\* BEGIN TRANSLATION (chksum(pcal) = "6ed0139" /\ chksum(tla) = "33e1e3c5")
-VARIABLES network, in_peers, out_peers, snapshot, pc
+\* BEGIN TRANSLATION (chksum(pcal) = "866a93aa" /\ chksum(tla) = "3a2eaa05")
+VARIABLES pc, network, in_peers, out_peers, snapshot
 
 (* define statement *)
-SnapshotFinished == \A s \in DOMAIN snapshot: snapshot[s] /= NULL /\ snapshot[s].waiting = {}
+SnapshotFinished == \A s \in DOMAIN snapshot: snapshot[s].sent /= 0 /\ snapshot[s].waiting = {}
 
 VARIABLES balance, msg, src, dst
 
-vars == << network, in_peers, out_peers, snapshot, pc, balance, msg, src, dst
+vars == << pc, network, in_peers, out_peers, snapshot, balance, msg, src, dst
 >>
 
 ProcSet == (Accounts) \union (Transfers) \union (SUBSET Readers)
@@ -95,10 +99,15 @@ Init == (* Global variables *)
     /\ network = [n \in Accounts |-> <<>>]
     /\ in_peers = [n \in Accounts |-> Accounts \ {n}]
     /\ out_peers = [n \in Accounts |-> Accounts \ {n}]
-    /\ snapshot = [n \in Accounts |-> NULL]
+    /\ snapshot = [n \in Accounts |-> [
+            sent |-> 0,
+            waiting |-> {},
+            messages |-> <<>>,
+            total |-> 0
+        ]]
     (* Process account *)
     /\ balance = [self \in Accounts |-> 100]
-    /\ msg = [self \in Accounts |-> NULL]
+    /\ msg = [self \in Accounts |-> [type |-> "", amount |-> 0, src |-> self, dst |-> self]]
     (* Process transfer *)
     /\ src = [self \in Transfers |-> NULL]
     /\ dst = [self \in Transfers |-> NULL]
@@ -131,7 +140,7 @@ Transfer(self) ==
             /\ UNCHANGED snapshot
         ELSE
             /\ balance' = [balance EXCEPT ![self] = balance[self] + msg[self].amount]
-            /\ IF snapshot[self] /= NULL /\ msg[self].src \in snapshot[self].waiting
+            /\ IF snapshot[self].sent /= 0 /\ msg[self].src \in snapshot[self].waiting
                 THEN
                     /\ snapshot' = [snapshot EXCEPT ![self].messages = Append(@, msg[self])]
                 ELSE
@@ -143,13 +152,13 @@ Transfer(self) ==
 
 Snapshot(self) ==
     /\ pc[self] = "Snapshot"
-    /\ IF snapshot[self] = NULL
+    /\ IF snapshot[self].sent = 0
         THEN
             /\ snapshot' = [snapshot EXCEPT ![self] = [
+                    sent |-> 1,
                     waiting |-> in_peers[self] \ {msg[self].src},
-                    messages |-> <<>>,
-                    balance |-> balance[self]
-                ]]
+                    total |-> balance[self]
+                ] @@ snapshot[self]]
             /\ msg' = [msg EXCEPT ![self].src = self]
             /\ network' = [n \in DOMAIN network |-> IF n \in (out_peers[self]) THEN Append(network[n], msg' [self]) ELSE network[n]]
         ELSE
@@ -174,7 +183,7 @@ transfer(self) == StartTransfer(self)
 StartSnapshot(self) ==
     /\ pc[self] = "StartSnapshot"
     /\ \E n \in Accounts:
-        network' = [network EXCEPT ![n] = Append(@, [type |-> "Snapshot", src |-> NULL])]
+        network' = [network EXCEPT ![n] = Append(@, [type |-> "Snapshot", amount |-> 0, src |-> NULL, dst |-> NULL])]
     /\ pc' = [pc EXCEPT ![self] = "Done"]
     /\ UNCHANGED << in_peers, out_peers, snapshot, balance,
         msg, src, dst >>
@@ -200,22 +209,27 @@ Spec ==
 Termination == <>(\A self \in ProcSet: pc[self] = "Done")
 
 \* END TRANSLATION
-
 \* util operations
-ReduceSet( op(_, _) , set, acc) ==
+ReduceSet( op(_,_) , set, acc) ==
     LET f[s \in SUBSET set] ==
-        IF s = {} THEN acc
-        ELSE LET x == CHOOSE x \in s: TRUE
-            IN op(x, f[s \ {x}])
+        IF s = {}
+        THEN acc
+        ELSE LET x == CHOOSE x \in s: TRUE IN op(x, f[s \ {x}])
     IN f[set]
-ReduceSeq( op(_, _) , seq, acc) ==
-    ReduceSet( LAMBDA i, a: op(seq[i], a) , DOMAIN seq, acc)
+ReduceSeq( op(_,_) , seq, acc) ==
+    ReduceSet( LAMBDA
+                                                    i,
+                                                    a:op(seq[i], a) , DOMAIN seq, acc)
 SumSnapshotItem(si) ==
-    si.balance + ReduceSeq( LAMBDA m, acc: m.amount + acc , si.messages, 0)
+    si.total + ReduceSeq( LAMBDA m, acc:m.amount + acc , si.messages, 0)
 SumSnapshot(s) ==
-    ReduceSet( LAMBDA acct, acc: SumSnapshotItem(s[acct]) + acc , Accounts, 0)
+    ReduceSet( LAMBDA
+                                                    acct,
+                                                    acc:SumSnapshotItem(s[acct]) + acc , Accounts, 0)
 
-SnapshotCorrect == (~SnapshotFinished) \/ (SumSnapshot(snapshot) = Cardinality(Accounts) * 100)
+SnapshotCorrect ==
+    (~SnapshotFinished) \/
+    (SumSnapshot(snapshot) = Cardinality(Accounts) * 100)
 
 SnapshotTerminates == <>(SnapshotFinished)
 
