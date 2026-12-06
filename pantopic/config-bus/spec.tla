@@ -85,9 +85,9 @@ begin
 end process;
 
 end algorithm;*)
-\* BEGIN TRANSLATION (chksum(pcal) = "186f05ae" /\ chksum(tla) = "c06acaed")
-VARIABLES kvstore, leaseKeys, leaseExp, refreshes, leaseClients, clientLeases,
-    epoch, pc
+\* BEGIN TRANSLATION (chksum(pcal) = "fe8c78b3" /\ chksum(tla) = "f0042b33")
+VARIABLES pc, kvstore, leaseKeys, leaseExp, refreshes, leaseClients,
+    clientLeases, epoch
 
 (* define statement *)
 UnRevokedLeases == {l \in Leases: leaseExp[l] /= 0}
@@ -96,8 +96,8 @@ AvailableKeys == {k \in Keys: kvstore[k] = NULL}
 
 VARIABLES wants, expired
 
-vars == << kvstore, leaseKeys, leaseExp, refreshes, leaseClients,
-    clientLeases, epoch, pc, wants, expired >>
+vars == << pc, kvstore, leaseKeys, leaseExp, refreshes, leaseClients,
+    clientLeases, epoch, wants, expired >>
 
 ProcSet == (Clients) \union {"tick"}
 

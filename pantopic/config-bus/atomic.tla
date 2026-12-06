@@ -110,8 +110,8 @@ begin
 end process;
 
 end algorithm;*)
-\* BEGIN TRANSLATION (chksum(pcal) = "8371fdad" /\ chksum(tla) = "b248db3d")
-VARIABLES epoch, key, lease, change, running, pc
+\* BEGIN TRANSLATION (chksum(pcal) = "e9d07267" /\ chksum(tla) = "bfac3d3d")
+VARIABLES pc, epoch, key, lease, change, running
 
 (* define statement *)
 KeysAvailable == {k \in Keys: key[k] = NULL}
@@ -123,7 +123,7 @@ LeasesRefreshable == {l \in Leases: lease[l].refresh < LimitRefresh}
 
 VARIABLES wants, prev, tick
 
-vars == << epoch, key, lease, change, running, pc, wants, prev, tick >>
+vars == << pc, epoch, key, lease, change, running, wants, prev, tick >>
 
 ProcSet == (Clients) \union {"clock"}
 

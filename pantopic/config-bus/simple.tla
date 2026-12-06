@@ -96,8 +96,8 @@ begin
 end process;
 
 end algorithm;*)
-\* BEGIN TRANSLATION (chksum(pcal) = "c8b35492" /\ chksum(tla) = "f5a48db3")
-VARIABLES running, epoch, store, leases, pc
+\* BEGIN TRANSLATION (chksum(pcal) = "7c28162a" /\ chksum(tla) = "b23fcbd4")
+VARIABLES pc, running, epoch, store, leases
 
 (* define statement *)
 KeysAvailable == {k \in Keys: store[k] = NULL}
@@ -105,7 +105,7 @@ ExpiredLeases == {c \in Clients: leases[c].exp /= NULL /\ leases[c].exp <= epoch
 
 VARIABLES wants, prev, tick
 
-vars == << running, epoch, store, leases, pc, wants, prev, tick >>
+vars == << pc, running, epoch, store, leases, wants, prev, tick >>
 
 ProcSet == (Clients) \union {"clock"}
 
